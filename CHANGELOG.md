@@ -3,6 +3,22 @@
 All notable changes to `dsh-superagent` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.3.7] — 2026-12-15
+
+### Changed
+
+- Align with DeepSeek Harness 0.3.0-rc.2: every `@deepseek-ai/dsh-*` peer dependency and `engines.dsh` move from `^0.3.0-rc.1` to `^0.3.0-rc.2`; the Windows port behaviour is unchanged.
+
+### Verified
+
+- `pnpm typecheck` clean; `vitest` 1214 passed / 33 skipped; devDependencies stay pinned at `0.2.1-alpha.2`.
+
+## [0.3.6] — 2026-12-13
+
+### Changed
+
+- Align with DeepSeek Harness 0.3.0-rc.1: every `@deepseek-ai/dsh-*` peer dependency moves from `^0.2.2-rc.5` to `^0.3.0-rc.1` and `engines.dsh` to `^0.3.0-rc.1`; the Windows port behaviour is unchanged.
+
 ## [0.3.5] — 2026-11-19
 
 ### Changed
