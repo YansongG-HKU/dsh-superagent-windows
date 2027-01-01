@@ -62,8 +62,8 @@ coverage stays intact on POSIX. `pnpm check` (typecheck + tests + build) passes 
 ## Requirements
 
 - Windows 10/11, Node.js 22.19+ or 24+, pnpm 10/11, git 2.32+ (Git for Windows), GitHub CLI 2.48+.
-- A DeepSeek Harness version in `engines.dsh` (`^0.2.1-alpha.2`); verified with the DSH Desktop runtime
-  `0.2.1-rc.5`.
+- A DeepSeek Harness version in `engines.dsh` (`^0.4.0-rc.2`); this revision is aligned with DSH 0.4.0-rc.2
+  (the earlier end-to-end Windows verification above used `0.2.1-rc.5`).
 - One GitHub repository on github.com, an agent GitHub account with push access, and `gh` signed in to that
   account (keep the operator's own login separate).
 - Optional Feishu: still POSIX-oriented (`lark-cli`); untested on Windows.

@@ -1,0 +1,10 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="9" y="8.5" width="18" height="6" rx="2" fill="url(#dsh-superagent-icon-mark)" />
+  <rect x="15.9" y="13.2" width="4.2" height="16.3" rx="2.1" fill="url(#dsh-superagent-icon-mark)" />
+  <defs>
+    <linearGradient id="dsh-superagent-icon-mark" x1="18" y1="8.5" x2="18" y2="29.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+</svg>

@@ -51,7 +51,7 @@ Host 侧（POSIX 分支全部保留）：
 ## 环境要求
 
 - Windows 10/11、Node.js 22.19+ 或 24+、pnpm 10/11、git 2.32+（Git for Windows）、GitHub CLI 2.48+；
-- 满足 `engines.dsh`（`^0.2.1-alpha.2`）的 DeepSeek Harness；已在桌面版运行时 `0.2.1-rc.5` 验证；
+- 满足 `engines.dsh`（`^0.4.0-rc.2`）的 DeepSeek Harness；本版本已对齐 DSH 0.4.0-rc.2（上面的 Windows 端到端验证是在 `0.2.1-rc.5` 上完成的）；
 - 一个 github.com 仓库；一个有 push 权限的 agent GitHub 账号，且 `gh` 已登录该账号（与操作者自己的登录分开）；
 - 可选 Feishu：仍面向 POSIX（`lark-cli`），Windows 未验证。
 

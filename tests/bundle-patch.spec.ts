@@ -11,12 +11,11 @@ interface Row { id?: string; name: string; disabled?: unknown; config?: Record<s
 async function patched(): Promise<Row[]> {
   const cordis = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/cordis/package.json'))
   const include = cordis.resolve('@deepseek-ai/cordis-plugin-include')
-  const { entryListSchema, applyEntryPatches } = await import(include) as {
-    entryListSchema: unknown; applyEntryPatches(data: Row[], patches: unknown[], warn: (message: string) => void): Row[] }
-  const yaml = await import(createRequire(include).resolve('js-yaml')) as { load(text: string, options: { schema: unknown }): unknown }
-  const patches = yaml.load(readFileSync(join(import.meta.dirname, '..', 'cordis.patch.yml'), 'utf8'), { schema: entryListSchema }) as unknown[]
+  const { parseEntryYaml, applyEntryPatches } = await import(include) as {
+    parseEntryYaml(content: string): unknown; applyEntryPatches(data: Row[], patches: unknown[], warn: (message: string) => void): { data: Row[] } }
+  const patches = parseEntryYaml(readFileSync(join(import.meta.dirname, '..', 'cordis.patch.yml'), 'utf8')) as unknown[]
   const warnings: string[] = []
-  const rows = applyEntryPatches([], patches, message => { warnings.push(message) })
+  const rows = applyEntryPatches([], patches, message => { warnings.push(message) }).data
   expect(warnings).toEqual([])
   return rows
 }
@@ -30,9 +29,9 @@ interface ProfileRow { id: string; config?: Record<string, unknown> }
 async function profileRows(model?: unknown): Promise<ProfileRow[]> {
   const cordis = createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/cordis/package.json'))
   const include = cordis.resolve('@deepseek-ai/cordis-plugin-include')
-  const yaml = await import(createRequire(include).resolve('js-yaml')) as { load(text: string): unknown }
+  const { parseEntryYaml } = await import(include) as { parseEntryYaml(content: string): unknown }
   const template = readFileSync(join(import.meta.dirname, '..', 'tools', 'profile-template.yml'), 'utf8')
-  return yaml.load(renderProfilePatch(template, { port: 3082, stateDir: '/srv/dsh', platform: 'win32', model })) as ProfileRow[]
+  return parseEntryYaml(renderProfilePatch(template, { port: 3082, stateDir: '/srv/dsh', platform: 'win32', model })) as ProfileRow[]
 }
 const profileRow = (rows: readonly ProfileRow[], id: string): ProfileRow => rows.find(row => row.id === id)!
 

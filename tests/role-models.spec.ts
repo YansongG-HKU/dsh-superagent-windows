@@ -1,65 +1,97 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import { agentEvents, installModelSelection, type Agent, type ModelSelection, type ModelSelectionRef } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { initializeRoleModel } from '../src/app/role-models.ts'
 const contexts: Context[] = []
 afterEach(async () => { await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose())); vi.restoreAllMocks() })
+/** Compares the complete selection, treating an absent effort as its own value, as DSH's AgentModel does. */
+/** The root context stored on the fake Agent. */
+const ctxOf = (agent: Agent) => (agent as unknown as { ctx: Context }).ctx
+const same = (left: ModelSelection | null, right: ModelSelection | null) => left === right || (left !== null && right !== null
+  && left.provider === right.provider && left.model === right.model && left.reasoningEffort === right.reasoningEffort)
+/**
+ * A Session log with the model-selection fold DSH's AgentModel reads, and an Agent.model that records a durable
+ * `model/selection` event. DSH 0.4 fixes each step's route from this selection before prompt assembly and request.
+ */
 async function fixture() {
-  const ctx = new Context(); contexts.push(ctx); await ctx.plugin(SystemPrompt)
-  const resolve = vi.fn(async value => value)
+  const ctx = new Context(); contexts.push(ctx)
+  const resolve = vi.fn(async (value: unknown) => value)
   const flush = vi.fn(async () => {})
   ctx.reflect.provide('llm', { resolveCallConfig: resolve })
   ctx.reflect.provide('sessionPersistence', { flush })
-  const session = Session.create(SessionId('role-model'))
-  const agent = { ctx, session } as Agent
-  const host: ModelSelectionRef = { get current() { return session.requestHeader()?.config ?? { provider: 'host', model: 'default', reasoningEffort: ReasoningEffortId('high') } }, assembled: undefined }
-  installModelSelection(ctx, host)
-  const request = () => agentEvents(ctx, agent).waterfall('agent/request', { turn: 1, step: 1, signal: new AbortController().signal }, async () => ({ provider: 'seed', model: 'seed' }))
-  const record = (selection: ModelSelection) => { const event = session.append('request/header', { header: { config: selection }, reason: 'initial' }); ctx.emit('session/event', session, event) }
-  return { ctx, agent, host, resolve, flush, request, record }
+  const events: { type: string; data: unknown }[] = []
+  let pending: ModelSelection | null = null
+  let lastUsed: ModelSelection | null = null
+  const session = {
+    snapshotEvents: () => events,
+    requestHeader: () => events.some(event => event.type === 'request/header'),
+    append: vi.fn((type: string, data: unknown) => {
+      const event = { type, data }; events.push(event)
+      if (type === 'model/selection') pending = data as ModelSelection
+      if (type === 'request/header') { lastUsed = (data as { config: ModelSelection }).config; if (same(pending, lastUsed)) pending = null }
+      return event
+    }),
+  }
+  const model = {
+    current: (): ModelSelection => { const recorded = pending ?? lastUsed
+      return recorded ? { ...recorded } : { provider: 'host', model: 'default', reasoningEffort: ReasoningEffortId('high') } },
+    select: (selection: ModelSelection) => {
+      if (same(pending ?? lastUsed, selection)) return
+      session.append('model/selection', { provider: selection.provider, model: selection.model,
+        ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }) })
+    },
+  }
+  const agent = { ctx, session, model, options: { provider: 'host', model: 'default' } } as unknown as Agent
+  const record = (selection: ModelSelection) => { session.append('request/header', { config: selection }) }
+  return { ctx, agent, resolve, flush, model, record, events }
 }
-it('keeps prompt variables and initial routing on the role model without saving the host default', async () => {
-  const { ctx, agent, request, record, flush } = await fixture()
-  await initializeRoleModel(ctx, agent, { provider: 'worker-provider', model: 'worker-model' })
-  expect((await ctx.systemPrompt.assemble()).variables).toMatchObject({ provider: 'worker-provider', model: 'worker-model' })
-  const selected = await request()
-  expect(selected).toEqual({ provider: 'worker-provider', model: 'worker-model' })
-  expect(agent.session.snapshotEvents().some(event => event.type === 'model/selection')).toBe(true)
+it('records the role model as the Session model selection without changing the host default', async () => {
+  const { agent, resolve, flush, model, record } = await fixture()
+  await initializeRoleModel(ctxOf(agent), agent, { provider: 'worker-provider', model: 'worker-model' })
+  expect(resolve).toHaveBeenCalledWith({ provider: 'worker-provider', model: 'worker-model' })
+  expect(model.current()).toEqual({ provider: 'worker-provider', model: 'worker-model' })
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'model/selection')).toHaveLength(1)
+  expect((agent as unknown as { options: unknown }).options).toEqual({ provider: 'host', model: 'default' })
   expect(flush).toHaveBeenCalledOnce()
-  record(selected)
-  // A retry of the same assembled step keeps the same model even after the header is persisted.
-  expect(await request()).toEqual(selected)
-  await ctx.systemPrompt.assemble()
-  expect(await request()).toEqual(selected)
+  // DSH records each request header from the fixed selection; a retry keeps the same role model.
+  record({ provider: 'worker-provider', model: 'worker-model' })
+  expect(model.current()).toEqual({ provider: 'worker-provider', model: 'worker-model' })
 })
-it('lets a later explicit selection win without changing the in-flight assembled step', async () => {
-  const { ctx, agent, host, request } = await fixture()
-  await initializeRoleModel(ctx, agent, { provider: 'worker', model: 'one' })
-  await ctx.systemPrompt.assemble()
+it('preserves reasoning effort resolved for the role model', async () => {
+  const { agent, resolve, model } = await fixture()
+  const effort = ReasoningEffortId('max')
+  resolve.mockResolvedValueOnce({ provider: 'worker', model: 'deep', reasoningEffort: effort })
+  await initializeRoleModel(ctxOf(agent), agent, { provider: 'worker', model: 'deep', reasoningEffort: 'max' })
+  expect(resolve).toHaveBeenCalledWith({ provider: 'worker', model: 'deep', reasoningEffort: effort })
+  expect(model.current()).toEqual({ provider: 'worker', model: 'deep', reasoningEffort: effort })
+})
+it('lets a later explicit selection win', async () => {
+  const { agent, resolve, model, record } = await fixture()
+  await initializeRoleModel(ctxOf(agent), agent, { provider: 'worker', model: 'one' })
+  record({ provider: 'worker', model: 'one' })
   const manual = { provider: 'manual', model: 'two', reasoningEffort: ReasoningEffortId('low') }
-  Object.defineProperty(host, 'current', { value: manual, configurable: true })
-  const event = agent.session.append('model/selection', manual); ctx.emit('session/event', agent.session, event)
-  expect(await request()).toEqual({ provider: 'worker', model: 'one' })
-  await ctx.systemPrompt.assemble()
-  expect(await request()).toEqual(manual)
-})
-it.each(['header', 'selection'])('preserves a resumed Session with existing %s', async kind => {
-  const { ctx, agent, resolve } = await fixture()
-  const existing = { provider: 'existing', model: 'keep' }
-  if (kind === 'header') agent.session.append('request/header', { header: { config: existing }, reason: 'initial' })
-  else agent.session.append('model/selection', existing)
-  await initializeRoleModel(ctx, agent, { provider: 'worker', model: 'new' })
+  agent.model.select(manual)
+  expect(model.current()).toEqual(manual)
+  resolve.mockClear()
+  await initializeRoleModel(ctxOf(agent), agent, { provider: 'worker', model: 'new' })
   expect(resolve).not.toHaveBeenCalled()
 })
-it('inherits the host when unset and fails unavailable routes before recording a selection', async () => {
-  const { ctx, agent, resolve, request } = await fixture()
-  await initializeRoleModel(ctx, agent, null)
-  await ctx.systemPrompt.assemble()
-  expect(await request()).toMatchObject({ provider: 'host', model: 'default' })
+it.each(['header', 'selection'] as const)('keeps a resumed Session with an existing %s', async kind => {
+  const { agent, resolve, events, record } = await fixture()
+  const existing = { provider: 'existing', model: 'keep' }
+  if (kind === 'header') record(existing)
+  else events.push({ type: 'model/selection', data: existing })
+  await initializeRoleModel(ctxOf(agent), agent, { provider: 'worker', model: 'new' })
+  expect(resolve).not.toHaveBeenCalled()
+})
+it('leaves an unset role model to the host and records nothing when the route cannot be resolved', async () => {
+  const { agent, resolve, model, events } = await fixture()
+  await initializeRoleModel(ctxOf(agent), agent, null)
+  expect(resolve).not.toHaveBeenCalled()
+  expect(model.current()).toMatchObject({ provider: 'host', model: 'default' })
   resolve.mockRejectedValueOnce(new Error('unknown provider'))
-  await expect(initializeRoleModel(ctx, agent, { provider: 'unknown', model: 'x' })).rejects.toThrow('unknown provider')
-  expect(agent.session.snapshotEvents().some(event => event.type === 'model/selection')).toBe(false)
+  await expect(initializeRoleModel(ctxOf(agent), agent, { provider: 'unknown', model: 'x' })).rejects.toThrow('unknown provider')
+  expect(events.some(event => event.type === 'model/selection')).toBe(false)
 })
